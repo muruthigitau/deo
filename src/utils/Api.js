@@ -1,7 +1,7 @@
 import axios from "axios";
 
-const DEFAULT_API_URL = "https://adm.mwendathuranira.co.ke/api/method/";
-const DEFAULT_API_ORIGIN = "https://adm.mwendathuranira.co.ke/";
+const DEFAULT_API_URL = "https://adm.africanmagicdeo.com/api/method/";
+const DEFAULT_API_ORIGIN = "https://adm.africanmagicdeo.com/";
 
 const ensureTrailingSlash = (value) => `${value.replace(/\/+$/, "")}/`;
 
