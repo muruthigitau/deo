@@ -1,17 +1,14 @@
 import { API_ORIGIN } from "./Api";
 
 /**
- * Constructs a complete image URL from a relative path
- * @param {string} imagePath - The relative image path from the API
- * @returns {string} Complete image URL
+ * Builds an absolute URL for a Frappe file path.
+ * @param {string} imagePath - Absolute URL or Frappe file path.
+ * @returns {string} Complete image URL.
  */
 export const constructImagePath = (imagePath) => {
   if (!imagePath) return "";
+  if (/^https?:\/\//i.test(imagePath)) return imagePath;
 
-  // Remove any leading slashes to prevent double slashes in URL
-  const cleanedPath = imagePath.startsWith("/")
-    ? imagePath.substring(1)
-    : imagePath;
-
+  const cleanedPath = imagePath.replace(/^\/+/, "");
   return `${API_ORIGIN}${cleanedPath}`;
 };

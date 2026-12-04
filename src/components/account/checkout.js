@@ -1,8 +1,14 @@
-import { fetchData, postData } from "@/utils/Api";
-import { getFromDB } from "@/utils/indexedDB";
+import { getCart } from "@/api/cart";
+import {
+  getLocations,
+  lookupCustomer,
+  placeOrder,
+  rememberOrderEmail,
+} from "@/api/checkout";
+import { getApiError } from "@/api/helpers";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Loader from "../Loader";
 import BillingInfo from "./BillingInfo";
 import ErrorNotification from "./errornotification";
@@ -11,12 +17,12 @@ import ShippingAddress from "./ShippingAddress";
 
 const Checkout = () => {
   const router = useRouter();
+  const lookupRequest = useRef(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Main state management
   const [checkoutState, setCheckoutState] = useState({
     cart: {
       items: [],
-      products: {},
       loading: true,
       error: null,
     },
@@ -55,22 +61,30 @@ const Checkout = () => {
       try {
         // Fetch cart data
         const [cartData, shippingLocations] = await Promise.all([
-          getFromDB("cart"),
-          fetchData("order.get_locations"),
+          getCart(),
+          getLocations(),
         ]);
 
         setCheckoutState((prev) => ({
           ...prev,
           cart: {
             ...prev.cart,
-            items: cartData?.items || [],
-            products: cartData?.products || {},
+            items: (cartData?.items || []).map((item) => ({
+              productId: item.product,
+              qty: item.qty,
+              product: {
+                id: item.product,
+                name: item.product_name,
+                price: Number(item.rate || 0),
+                image: item.image,
+              },
+            })),
             loading: false,
           },
           shipping: {
             ...prev.shipping,
             locations: {
-              list: shippingLocations?.data?.message || [],
+              list: shippingLocations || [],
               loading: false,
               error: null,
             },
@@ -156,8 +170,8 @@ const Checkout = () => {
   const handlePickupSelection = (location) => {
     const updatedShipping = {
       deliveryOption: "pickup",
-      pickup_station: location.id,
-      location_name: location.name,
+      pickup_station: location.name,
+      location_name: location.contact_name || location.name,
       location_description: location.description,
       street_address: location.street_address,
       city: location.city,
@@ -219,56 +233,94 @@ const Checkout = () => {
     }
   };
 
-  const handleConfirmOrder = async () => {
-    setIsSubmitting(true); // Start loading
+  const performCustomerLookup = async ({ email, phone }) => {
+    if (!email?.trim() && !phone?.trim()) return;
+
+    const token = lookupRequest.current + 1;
+    lookupRequest.current = token;
 
     try {
-      // Format order details to match API expectations
+      const result = await lookupCustomer({ email, phone });
+      if (lookupRequest.current !== token || !result?.found) return;
+
+      const customer = result.customer || {};
+      setCheckoutState((prev) => ({
+        ...prev,
+        billing: {
+          ...prev.billing,
+          firstName: customer.first_name || prev.billing.firstName,
+          lastName: customer.last_name || prev.billing.lastName,
+          email: customer.email_address || prev.billing.email,
+          phone: customer.phone || prev.billing.phone,
+        },
+      }));
+    } catch {
+      // Lookup is best-effort; checkout still works without a match.
+    }
+  };
+
+  const handleBillingBlur = (e) => {
+    const { name, value } = e.target;
+
+    setCheckoutState((prev) => ({
+      ...prev,
+      billing: {
+        ...prev.billing,
+        touchedFields: { ...prev.billing.touchedFields, [name]: true },
+        validationErrors: {
+          ...prev.billing.validationErrors,
+          [name]: validateField(name, value),
+        },
+      },
+    }));
+
+    if (name === "email" || name === "phone") {
+      performCustomerLookup({
+        email: name === "email" ? value : checkoutState.billing.email,
+        phone: name === "phone" ? value : checkoutState.billing.phone,
+      });
+    }
+  };
+
+  const handleConfirmOrder = async () => {
+    setIsSubmitting(true);
+
+    try {
+      const address = checkoutState.shipping.address;
       const orderDetails = {
-        total: calculateTotal().toString(),
-        shipping: checkoutState.shipping.cost.toString(),
-        first_name: checkoutState.billing.firstName,
-        last_name: checkoutState.billing.lastName,
-        email: checkoutState.billing.email,
-        phone_number: checkoutState.billing.phone,
-        quantity: checkoutState.cart.items[0].qty,
-        product_id: checkoutState.cart.items[0]?.product_id || "Alum Deodorant",
-        ...(checkoutState.shipping.address.deliveryOption === "pickup"
-          ? {
-              pickup_station_id: checkoutState.shipping.address.pickup_station,
-            }
-          : {
-              street_address: checkoutState.shipping.address.street_address,
-              city: checkoutState.shipping.address.city,
-              state: checkoutState.shipping.address.state,
-              zip_code: checkoutState.shipping.address.zip_code,
-              location_name: checkoutState.shipping.address.location_name,
-              location_description:
-                checkoutState.shipping.address.location_description,
-            }),
+        first_name: checkoutState.billing.firstName.trim(),
+        last_name: checkoutState.billing.lastName.trim(),
+        email: checkoutState.billing.email.trim(),
+        phone: checkoutState.billing.phone.trim(),
         notes: "",
-        status: "pending",
+        ...(address.deliveryOption === "pickup"
+          ? { pickup_station_id: address.pickup_station }
+          : {
+              street_address: address.street_address,
+              city: address.city,
+              state: address.state,
+              postal_code: address.zip_code,
+            }),
       };
 
-      // Simulate API delay for demonstration
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      const response = await postData("order.place_order", orderDetails);
+      const result = await placeOrder(orderDetails);
+      const orderId = result?.order_id;
+      if (!orderId) {
+        throw new Error("The server did not return an order number.");
+      }
 
-      // After successful submission, you might redirect to payment
-      router.push(
-        `/checkout/${response?.data?.id || response?.data?.data?.id}`,
-      );
+      rememberOrderEmail(orderId, orderDetails.email);
+      router.push(`/checkout/${orderId}`);
     } catch (error) {
-      console.error("Error confirming order:", error);
       setCheckoutState((prev) => ({
         ...prev,
         cart: {
           ...prev.cart,
-          error: "Failed to confirm order. Please try again.",
+          error: getApiError(error, "Failed to confirm order. Please try again."),
         },
       }));
     } finally {
-      setIsSubmitting(false); // Stop loading regardless of success/error
+      setIsSubmitting(false);
     }
   };
   // Add this helper function to validate shipping address
@@ -339,7 +391,6 @@ const Checkout = () => {
           <div className="bg-gray-50 p-6 rounded-lg shadow-sm h-fit">
             <OrderSummary
               cartItems={checkoutState.cart.items}
-              products={checkoutState.cart.products}
               shippingInfo={checkoutState.shipping.address}
               shippingCost={checkoutState.shipping.cost}
               subtotal={calculateTotal() - checkoutState.shipping.cost}
@@ -361,23 +412,7 @@ const Checkout = () => {
                 phone: checkoutState.billing.phone,
               }}
               validationErrors={checkoutState.billing.validationErrors}
-              handleBlur={(e) => {
-                const { name } = e.target;
-                setCheckoutState((prev) => ({
-                  ...prev,
-                  billing: {
-                    ...prev.billing,
-                    touchedFields: {
-                      ...prev.billing.touchedFields,
-                      [name]: true,
-                    },
-                    validationErrors: {
-                      ...prev.billing.validationErrors,
-                      [name]: validateField(name, e.target.value),
-                    },
-                  },
-                }));
-              }}
+              handleBlur={handleBillingBlur}
               handleInputChange={handleBillingChange}
             />
 

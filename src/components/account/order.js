@@ -1,12 +1,16 @@
-import { fetchData } from "@/utils/Api";
+import { getOrder } from "@/api/checkout";
+import { getApiError } from "@/api/helpers";
 import { motion } from "framer-motion";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Loader from "../Loader";
 import ErrorNotification from "./errornotification";
 import MpesaPayment from "./MpesaPayment";
 
 const OrderSummary = ({ order }) => {
+  const isPaid =
+    order.payment_status === "Paid" || Number(order.balance) <= 0;
+
   return (
     <motion.div
       className="space-y-6 p-6 bg-white shadow-lg rounded-2xl border border-gray-200"
@@ -24,10 +28,12 @@ const OrderSummary = ({ order }) => {
           ["Order Status:", order.status],
           [
             "Payment Status:",
-            order.paid ? (
+            isPaid ? (
               <span className="text-green-600 font-semibold">Paid</span>
             ) : (
-              <span className="text-yellow-600 font-semibold">Pending</span>
+              <span className="text-yellow-600 font-semibold">
+                {order.payment_status || "Unpaid"}
+              </span>
             ),
           ],
         ].map(([label, value], index) => (
@@ -40,18 +46,38 @@ const OrderSummary = ({ order }) => {
       <h3 className="text-2xl font-semibold text-gray-900 border-b pb-4">
         Items
       </h3>
-      <div className="flex justify-between mt-4">
-        <div>
-          <span className="text-gray-600">{order?.item}</span>
-          <span className="ml-2 text-sm text-gray-500">
-            (Qty: {order.quantity})
-          </span>
-        </div>
-        <span className="font-semibold text-lg">KES {order.total}</span>
+      <div className="mt-4 space-y-3">
+        {(order.items || []).map((item) => (
+          <div
+            key={item.name || `${item.product}-${item.qty}`}
+            className="flex justify-between gap-4"
+          >
+            <div>
+              <span className="text-gray-800">
+                {item.product_name || item.product}
+              </span>
+              <span className="ml-2 text-sm text-gray-500">
+                (Qty: {item.qty})
+              </span>
+            </div>
+            <span className="font-semibold">
+              KES{" "}
+              {Number(
+                item.total_amount || item.amount || item.rate * item.qty || 0,
+              ).toFixed(2)}
+            </span>
+          </div>
+        ))}
       </div>
       <div className="pt-4 space-y-3 border-t">
         {[
-          ["Subtotal:", order.total - order.shipping],
+          ["Subtotal:", order.subtotal],
+          ...(Number(order.discount_amount) > 0
+            ? [["Discount:", -Number(order.discount_amount)]]
+            : []),
+          ...(Number(order.tax_amount) > 0
+            ? [["Tax:", order.tax_amount]]
+            : []),
           ["Shipping:", order.shipping],
           ["Total:", order.total],
         ].map(([label, value], index) => (
@@ -60,7 +86,7 @@ const OrderSummary = ({ order }) => {
             className="flex justify-between text-lg font-semibold"
           >
             <span>{label}</span>
-            <span>KES {value}</span>
+            <span>KES {Number(value || 0).toFixed(2)}</span>
           </div>
         ))}
       </div>
@@ -74,24 +100,32 @@ const OrderPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [orderData, setOrderData] = useState(null);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const handlePaymentComplete = useCallback(() => {
+    setRefreshToken((token) => token + 1);
+  }, []);
 
   useEffect(() => {
+    if (!id) return undefined;
+    let active = true;
+
     const fetchOrderData = async () => {
-      if (!id) return;
       try {
         setLoading(true);
-        const response = await fetchData(`order.get_order`, { name: id });
-        response?.data?.message
-          ? setOrderData(response.data.message)
-          : setError("Order not found");
+        const order = await getOrder(id);
+        if (active) setOrderData(order);
       } catch (err) {
-        setError("Failed to load order data");
+        if (active) setError(getApiError(err, "Failed to load order data."));
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
+
     fetchOrderData();
-  }, [id]);
+    return () => {
+      active = false;
+    };
+  }, [id, refreshToken]);
 
   if (loading) return <Loader fullScreen message="Loading order..." />;
   if (error)
@@ -99,6 +133,9 @@ const OrderPage = () => {
       <ErrorNotification message={error} onClose={() => router.push("/")} />
     );
   if (!orderData) return null;
+
+  const isPaid =
+    orderData.payment_status === "Paid" || Number(orderData.balance) <= 0;
 
   return (
     <div className="container mx-auto px-6 py-10">
@@ -108,13 +145,13 @@ const OrderPage = () => {
         </div>
         <div
           className={`grid gap-8 ${
-            orderData.paid ? "grid-cols-1" : "grid-cols-1 md:grid-cols-3"
+            isPaid ? "grid-cols-1" : "grid-cols-1 md:grid-cols-3"
           }`}
         >
           <div className="md:col-span-2">
             <OrderSummary order={orderData} />
           </div>
-          {!orderData.paid && (
+          {!isPaid && (
             <motion.div
               className="p-6 bg-white shadow-lg rounded-2xl border border-gray-200"
               initial={{ opacity: 0, y: 20 }}
@@ -125,17 +162,16 @@ const OrderPage = () => {
               <div className="space-y-4">
                 <div className="flex justify-between text-lg">
                   <span className="font-medium">Status:</span>
-                  <span
-                    className={`font-semibold ${
-                      orderData.paid ? "text-green-600" : "text-yellow-600"
-                    }`}
-                  >
-                    {orderData.paid ? "Paid" : "Pending"}
+                  <span className="font-semibold text-yellow-600">
+                    {orderData.payment_status || "Unpaid"}
                   </span>
                 </div>
                 <MpesaPayment
                   orderNumber={orderData.name}
                   amount={orderData.balance}
+                  email={orderData.customer_email}
+                  phone={orderData.customer_phone}
+                  onPaymentComplete={handlePaymentComplete}
                 />
               </div>
             </motion.div>

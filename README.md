@@ -39,3 +39,30 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/pages/building-your-application/deploying) for more details.
 # shop
+
+## API configuration
+
+All storefront data is loaded from Bazaar whitelisted methods on the deo Frappe
+site:
+
+- Default API base: `http://deo:8001/api/method/`
+- Default asset origin: `http://deo:8001/`
+
+Override either value with environment variables:
+
+```bash
+NEXT_PUBLIC_BAZAAR_API_URL=http://deo:8001/api/method/
+NEXT_PUBLIC_BAZAAR_ORIGIN=http://deo:8001/
+```
+
+The app sends Frappe session cookies (`withCredentials`) and uses a persistent
+browser ID for guest carts. When the frontend and Frappe run on different
+origins, configure the Frappe site's `allow_cors` setting for the frontend
+origin.
+
+Service modules live in `src/api/` (`catalog`, `cart`, `checkout`, `payments`,
+`blog`) and share the response helpers in `src/api/helpers.js`. Products, carts,
+orders, payments and pickup stations come from the `BAZ *` DocTypes; blog posts
+use `BAZ Blog Post` with `post_type` set to `Blog` and `status` set to
+`Published`.
+

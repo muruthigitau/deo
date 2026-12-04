@@ -1,11 +1,12 @@
 import Loader from "@/components/Loader";
-import { fetchData } from "@/utils/Api";
-import { getBrowserId } from "@/utils/getBrowserId";
-import { constructImagePath } from "@/utils/imagePath";
-import { saveToDB } from "@/utils/indexedDB";
+import { addToCart } from "@/api/cart";
+import { getProduct, getProducts } from "@/api/catalog";
+import { getApiError } from "@/api/helpers";
+import { productImages } from "@/utils/product";
 import Image from "next/image";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import "swiper/css";
 import "swiper/css/navigation";
 import "swiper/css/pagination";
@@ -13,10 +14,11 @@ import { Autoplay, Navigation, Pagination } from "swiper/modules";
 import { Swiper, SwiperSlide } from "swiper/react";
 import ErrorNotification from "../account/errornotification";
 
+const FALLBACK_IMAGE = "/product.jpeg";
+
 const Product = () => {
   const router = useRouter();
   const [quantity, setQuantity] = useState(1);
-  const [note, setNote] = useState("");
   const [productData, setProductData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [cartLoading, setCartLoading] = useState(false);
@@ -24,63 +26,57 @@ const Product = () => {
   const [discountRibbon, setDiscountRibbon] = useState(null);
 
   useEffect(() => {
+    let active = true;
+
     const fetchProduct = async () => {
       try {
-        const response = await fetchData("products.get", {
-          name: "Alum Deodorant",
-        });
-        if (response?.status === 200 && response?.data?.message) {
-          setProductData(response?.data?.message);
-          const { old_price = 1500, price } = response.data.message || {};
-          if (old_price > price) {
-            const discount = Math.round(
-              ((old_price - price) / old_price) * 100,
-            );
-            setDiscountRibbon(`${discount}% OFF`);
-          }
+        const result = await getProducts({ page_size: 1 });
+        const summary = result?.items?.[0];
+        if (!summary?.name) {
+          throw new Error("The product is not available yet.");
+        }
+
+        const product = await getProduct(summary.name);
+        if (!active) return;
+
+        setProductData(product);
+        const { compare_at_price: oldPrice = 0, price } = product || {};
+        if (oldPrice > price) {
+          const discount = Math.round(((oldPrice - price) / oldPrice) * 100);
+          setDiscountRibbon(`${discount}% OFF`);
         }
       } catch (err) {
-        const message =
-          err.response?.data?.error || "Failed to fetch product data.";
-        setError(message);
+        if (active) setError(getApiError(err, "Failed to fetch product data."));
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchProduct();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleQuantityChange = (type) => {
-    setQuantity((prev) =>
-      type === "plus"
-        ? Math.min(prev + 1, productData?.stock_balance)
-        : Math.max(prev - 1, 1),
-    );
+    setQuantity((prev) => (type === "plus" ? prev + 1 : Math.max(prev - 1, 1)));
   };
 
   const handleQuantityInput = (e) => {
-    const value = Math.max(
-      1,
-      Math.min(parseInt(e.target.value), productData?.stock_balance),
-    );
-    if (!isNaN(value)) setQuantity(value);
+    setQuantity(Math.max(1, parseInt(e.target.value, 10) || 1));
   };
 
   const handleAddToCart = async () => {
+    if (!productData?.name) return;
+
     setCartLoading(true);
     try {
-      const browserId = await getBrowserId();
-      const item = {
-        product_id: productData.id,
-        product: productData,
-        qty: quantity,
-        note: note,
-      };
-      const cartPayload = { browser_id: browserId, items: [item] };
-      await saveToDB("cart", cartPayload);
+      await addToCart(productData.name, quantity);
+      toast.success(
+        `${quantity} × ${productData.product_name} added to your cart.`,
+      );
     } catch (err) {
-      console.error("Add to cart error:", err);
+      toast.error(getApiError(err, "Unable to add the product to cart."));
     } finally {
       setCartLoading(false);
     }
@@ -94,6 +90,9 @@ const Product = () => {
         {error || "No product found"}
       </div>
     );
+
+  const images = productImages(productData);
+  const gallery = images.length ? images : [FALLBACK_IMAGE];
 
   return (
     <div className="py-4 md:py-8 lg:py-12">
@@ -115,12 +114,12 @@ const Product = () => {
               loop
               className="w-full h-[280px] sm:h-[320px] md:h-[350px] lg:h-[400px] rounded-lg overflow-hidden"
             >
-              {productData.images?.map((img, i) => (
-                <SwiperSlide key={i}>
+              {gallery.map((image, i) => (
+                <SwiperSlide key={image}>
                   <div className="relative w-full h-full">
                     <Image
-                      src={constructImagePath(img?.image)}
-                      alt={`${productData.name} - Image ${i + 1}`}
+                      src={image}
+                      alt={`${productData.product_name} - Image ${i + 1}`}
                       fill
                       className="object-cover"
                       priority
@@ -135,16 +134,16 @@ const Product = () => {
           <div className="space-y-4 md:space-y-6 bg-white p-3 sm:p-4 md:p-6 lg:p-8 rounded-xl md:rounded-2xl shadow-sm md:shadow-lg border border-green-100">
             <div className="space-y-3 md:space-y-4">
               <h1 className="text-xl sm:text-2xl md:text-3xl lg:text-4xl font-bold text-green-700">
-                {productData?.name || "Alum Deodorant"}
+                {productData?.product_name || "Alum Deodorant"}
               </h1>
               <p className="text-xs sm:text-sm text-gray-600">
-                {productData.subtitle}
+                {productData.short_description}
               </p>
               {/* Price Display */}
               <div className="flex items-center gap-2 sm:gap-3 md:gap-4 text-base sm:text-xl md:text-2xl font-semibold">
-                {productData.old_price > productData.price && (
+                {productData.compare_at_price > productData.price && (
                   <span className="text-red-500 line-through text-sm sm:text-base md:text-lg lg:text-xl">
-                    Kshs {productData.old_price}
+                    Kshs {productData.compare_at_price}
                   </span>
                 )}
                 <span className="text-green-700">
@@ -168,19 +167,19 @@ const Product = () => {
                   <h6 className="font-bold text-green-600 uppercase text-xs sm:text-sm mb-0.5 md:mb-1">
                     Brand
                   </h6>
-                  <p>{productData?.brand?.name}</p>
+                  <p>{productData?.brand || "-"}</p>
                 </div>
                 <div>
                   <h6 className="font-bold text-green-600 uppercase text-xs sm:text-sm mb-0.5 md:mb-1">
                     Category
                   </h6>
-                  <p>{productData.category?.name}</p>
+                  <p>{productData?.category || "-"}</p>
                 </div>
                 <div className="col-span-2">
                   <h6 className="font-bold text-green-600 uppercase text-xs sm:text-sm mb-0.5 md:mb-1">
                     Tags
                   </h6>
-                  <p>{productData?.tags?.join(", ") || "No tags"}</p>
+                  <p>{productData?.tags || "No tags"}</p>
                 </div>
               </div>
               {/* Quantity Selector */}
@@ -199,25 +198,15 @@ const Product = () => {
                     value={quantity}
                     onChange={handleQuantityInput}
                     min={1}
-                    max={productData.stock_balance}
                   />
                   <button
                     className="px-2 sm:px-3 md:px-4 py-1 sm:py-1.5 md:py-2 text-green-700 hover:bg-green-100 transition disabled:opacity-50"
                     onClick={() => handleQuantityChange("plus")}
-                    disabled={quantity >= productData.stock_balance}
                   >
                     <i className="ri-add-line text-sm sm:text-base" />
                   </button>
                 </div>
               </div>
-              {/* Optional Note Input */}
-              <textarea
-                className="w-full mt-2 sm:mt-3 md:mt-4 border border-gray-300 rounded-md md:rounded-lg p-1.5 sm:p-2 text-xs sm:text-sm focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-green-500"
-                placeholder="Add a note (optional)"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                rows="2"
-              />
             </div>
 
             {/* Action Buttons */}
@@ -225,11 +214,9 @@ const Product = () => {
               <button
                 className="flex-1 px-4 sm:px-5 md:px-6 py-2 sm:py-2.5 md:py-3 bg-green-600 text-white font-medium rounded-md md:rounded-lg shadow-sm md:shadow-md hover:bg-green-700 transition disabled:opacity-50 text-sm sm:text-base"
                 onClick={handleAddToCart}
-                disabled={productData.stock_balance === 0 || cartLoading}
+                disabled={cartLoading}
               >
-                {productData.stock_balance === 0
-                  ? "Out of Stock"
-                  : "Add to Cart"}
+                Add to Cart
               </button>
               <button
                 onClick={() => router.push("/cart")}

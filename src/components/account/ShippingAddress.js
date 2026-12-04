@@ -105,10 +105,10 @@ const ShippingAddress = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {pickupLocations.map((location) => (
                     <div
-                      key={location.id}
+                      key={location.name}
                       onClick={() => onLocationSelect(location)}
                       className={`border rounded-lg p-3 cursor-pointer transition shadow-sm ${
-                        shippingAddress.pickup_station === location.id
+                        shippingAddress.pickup_station === location.name
                           ? "border-lime-500 bg-lime-50"
                           : "border-gray-200 bg-white"
                       }`}
@@ -116,7 +116,7 @@ const ShippingAddress = ({
                       <div className="flex items-center gap-2 mb-1">
                         <Store className="text-orange-500" />
                         <div className="font-medium text-gray-800 text-sm">
-                          {location.name}
+                          {location.contact_name || location.name}
                         </div>
                       </div>
                       <div className="text-gray-600 text-xs">
@@ -125,7 +125,7 @@ const ShippingAddress = ({
                       <div className="text-orange-500 text-xs mt-1">
                         Cost: KES {location.cost}
                       </div>
-                      {shippingAddress.pickup_station === location.id && (
+                      {shippingAddress.pickup_station === location.name && (
                         <div className="text-lime-600 mt-1 text-xs font-medium">
                           Selected
                         </div>
