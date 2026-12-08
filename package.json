@@ -1,5 +1,5 @@
 {
-  "name": "deo",
+  "name": "shop",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -15,7 +15,7 @@
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "^4.6.1",
     "@formspree/react": "^3.0.0",
-    "@opennextjs/cloudflare": "^1.18.0",
+    "@opennextjs/cloudflare": "^1.20.20",
     "axios": "^1.8.3",
     "crypto-js": "^4.2.0",
     "framer-motion": "^12.5.0",
@@ -36,6 +36,6 @@
     "eslint": "^9",
     "eslint-config-next": "15.2.2",
     "tailwindcss": "^4",
-    "wrangler": "^4.80.0"
+    "wrangler": "^4.171.1"
   }
 }
