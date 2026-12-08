@@ -1,7 +1,8 @@
-import Link from "next/link";
+import { getCart } from "@/api/cart";
+import { CART_UPDATED_EVENT } from "@/api/helpers";
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { getFromDB } from "@/utils/indexedDB"; // Import IndexedDB utility
 
 const Header = () => {
   const [isScrolled, setIsScrolled] = useState(false);
@@ -23,32 +24,25 @@ const Header = () => {
   }, []);
 
   useEffect(() => {
-    const fetchCartItems = async () => {
+    let active = true;
+
+    const fetchCartCount = async () => {
       try {
-        const allKeys = await getFromDB("cart");
-
-        let totalItems = 0;
-        if (!allKeys?.items) return;
-        for (const item of allKeys?.items) {
-          if (item) {
-            totalItems += item.qty || 1; // Add quantity to total
-          }
-        }
-
-        setCartItemCount(totalItems); // Update cart item count
-      } catch (error) {
-        console.error("Failed to fetch cart items:", error);
+        const cart = await getCart();
+        if (active) setCartItemCount(Number(cart?.total_qty || 0));
+      } catch {
+        if (active) setCartItemCount(0);
       }
     };
 
-    // Fetch cart items immediately on mount
-    fetchCartItems();
-
-    // Set up an interval to fetch cart items every 2 seconds
-    const intervalId = setInterval(fetchCartItems, 5000);
-
-    // Clean up the interval when the component unmounts
-    return () => clearInterval(intervalId);
+    fetchCartCount();
+    window.addEventListener(CART_UPDATED_EVENT, fetchCartCount);
+    window.addEventListener("focus", fetchCartCount);
+    return () => {
+      active = false;
+      window.removeEventListener(CART_UPDATED_EVENT, fetchCartCount);
+      window.removeEventListener("focus", fetchCartCount);
+    };
   }, []);
 
   // Toggle mobile menu

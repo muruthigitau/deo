@@ -1,119 +1,119 @@
 import axios from "axios";
 
-// Preset API URL
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || "https://admin.africanmagicdeo.com/apis/";
+const DEFAULT_API_URL = "https://adm.africanmagicdeo.com/api/method/";
+const DEFAULT_API_ORIGIN = "https://adm.africanmagicdeo.com/";
 
-// Utility function to fetch data with retry logic
-const fetchWithRetry = async (url, params, headers, retries = 3) => {
+const ensureTrailingSlash = (value) => `${value.replace(/\/+$/, "")}/`;
+
+const originFromApiUrl = (url) => {
   try {
-    const response = await axios.get(url, { params, headers });
-    return response.data;
+    return `${new URL(url).origin}/`;
+  } catch {
+    return DEFAULT_API_ORIGIN;
+  }
+};
+
+export const API_URL = ensureTrailingSlash(
+  process.env.NEXT_PUBLIC_BAZAAR_API_URL || DEFAULT_API_URL,
+);
+export const API_ORIGIN = ensureTrailingSlash(
+  process.env.NEXT_PUBLIC_BAZAAR_ORIGIN || originFromApiUrl(API_URL),
+);
+
+const client = axios.create({
+  baseURL: API_URL,
+  withCredentials: true,
+  timeout: 30000,
+  headers: { "Content-Type": "application/json" },
+});
+
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+
+const wait = (milliseconds) =>
+  new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+const request = async (config, retries = 2) => {
+  const method = (config.method || "get").toLowerCase();
+  const isIdempotent = ["get", "head", "options"].includes(method);
+
+  try {
+    return await client.request(config);
   } catch (error) {
-    if (retries > 0) {
-      console.warn(`Retrying... ${retries} attempts left`);
-      await new Promise((resolve) => setTimeout(resolve, 1000)); // Wait for 1 second before retrying
-      return fetchWithRetry(url, params, headers, retries - 1);
-    } else {
-      return error; // Throw the error if retries are exhausted
+    const status = error.response?.status;
+    if (
+      isIdempotent &&
+      retries > 0 &&
+      (!status || RETRYABLE_STATUS.has(status))
+    ) {
+      await wait(750);
+      return request(config, retries - 1);
     }
+    throw error;
   }
 };
 
-export { API_URL };
+const toResult = (response) => ({
+  data: response.data,
+  status: response.status,
+});
 
-// Main fetchData function
-export const fetchData = async (
-  endpoint,
-  params = {},
-  tenant = "shop",
-  options = {}
-) => {
+const toError = (error) => ({
+  error,
+  status: error.response?.status || 500,
+});
+
+export const fetchData = async (endpoint, params = {}, options = {}) => {
   try {
-    const url = `${API_URL}${endpoint}`;
-    const headers = {
-      "Content-Type": "application/json",
-      "X-Tenant": tenant,
-    };
-
-    // Fetch data with retry logic
-    const data = await fetchWithRetry(url, params, headers);
-
-    return { data, status: 200 };
-  } catch (error) {
-    console.error("Error fetching data:", error);
-    return { error, status: 500 };
-  }
-};
-
-// Function to handle form data (multipart/form-data)
-export const postFormData = async (
-  endpoint,
-  formData,
-  headers = {},
-  tenant = "shop"
-) => {
-  try {
-    const url = `${API_URL}${endpoint}`;
-    const response = await axios.post(url, formData, {
-      headers: {
-        "Content-Type": "multipart/form-data",
-        "X-Tenant": tenant,
-        ...headers,
-      },
+    const response = await request({
+      url: endpoint,
+      method: "get",
+      params,
+      ...options,
     });
-
-    return { data: response.data, status: response.status };
+    return toResult(response);
   } catch (error) {
-    console.error("Error posting form data:", error);
-    return { error, status: 500 };
+    return toError(error);
   }
 };
 
-// Function to handle JSON data (application/json)
-export const postData = async (
-  endpoint,
-  body,
-  headers = {},
-  tenant = "shop"
-) => {
+export const postFormData = async (endpoint, formData, headers = {}) => {
   try {
-    const url = `${API_URL}${endpoint}`;
-    const response = await axios.post(url, body, {
-      headers: {
-        "Content-Type": "application/json",
-        "X-Tenant": tenant,
-        ...headers,
-      },
+    const response = await request({
+      url: endpoint,
+      method: "post",
+      data: formData,
+      headers: { ...headers, "Content-Type": "multipart/form-data" },
     });
-
-    return { data: response.data, status: response.status };
+    return toResult(response);
   } catch (error) {
-    console.error("Error posting data:", error);
-    return { error, status: 500 };
+    return toError(error);
   }
 };
 
-// Function to update data (PATCH request)
-export const updateData = async (
-  endpoint,
-  body,
-  headers = {},
-  tenant = "shop"
-) => {
+export const postData = async (endpoint, body = {}, headers = {}) => {
   try {
-    const url = `${API_URL}${endpoint}`;
-    const response = await axios.patch(url, body, {
-      headers: {
-        "Content-Type": "application/json",
-        "X-Tenant": tenant,
-        ...headers,
-      },
+    const response = await request({
+      url: endpoint,
+      method: "post",
+      data: body,
+      headers,
     });
-
-    return { data: response.data, status: response.status };
+    return toResult(response);
   } catch (error) {
-    console.error("Error updating data:", error);
-    return { error, status: 500 };
+    return toError(error);
+  }
+};
+
+export const updateData = async (endpoint, body = {}, headers = {}) => {
+  try {
+    const response = await request({
+      url: endpoint,
+      method: "patch",
+      data: body,
+      headers,
+    });
+    return toResult(response);
+  } catch (error) {
+    return toError(error);
   }
 };

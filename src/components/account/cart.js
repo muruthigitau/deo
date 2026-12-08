@@ -1,85 +1,90 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { getFromDB, saveToDB } from "@/utils/indexedDB";
-import Loader from "../Loader";
+import { getCart, removeFromCart, updateCartItem } from "@/api/cart";
+import { CART_UPDATED_EVENT, getApiError } from "@/api/helpers";
 import { constructImagePath } from "@/utils/imagePath";
+import Loader from "../Loader";
+
+const FALLBACK_IMAGE = "/product.jpeg";
+
+const mapCartItems = (cart) =>
+  (cart?.items || []).map((item) => ({
+    productId: item.product,
+    quantity: item.qty,
+    product: {
+      id: item.product,
+      name: item.product_name,
+      price: Number(item.rate || 0),
+      images: item.image ? [constructImagePath(item.image)] : [FALLBACK_IMAGE],
+    },
+  }));
 
 const Cart = () => {
   const [cartItems, setCartItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const fetchCartItems = async () => {
+  const fetchCartItems = useCallback(async () => {
     try {
-      const dbData = await getFromDB("cart");
-      const items = dbData?.items || [];
-
-      const mappedItems = items.map((item) => ({
-        productId: item.product_id,
-        quantity: item.qty,
-        product: item.product || {
-          id: item.product_id,
-          name: "Unknown Product",
-          price: 0,
-          images: ["/placeholder.jpg"],
-        },
-      }));
-
-      setCartItems(mappedItems);
-      setLoading(false);
+      setError(null);
+      const cart = await getCart();
+      setCartItems(mapCartItems(cart));
     } catch (err) {
-      console.error("Error loading cart:", err);
-      setError("Failed to load cart items.");
+      setError(getApiError(err, "Failed to load cart items."));
+    } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchCartItems();
-    const intervalId = setInterval(fetchCartItems, 5000);
-    return () => clearInterval(intervalId);
-  }, []);
+    const refresh = () => fetchCartItems();
+    window.addEventListener(CART_UPDATED_EVENT, refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener(CART_UPDATED_EVENT, refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [fetchCartItems]);
 
-  const persistCart = async (updatedItems) => {
+  const updateQuantity = async (productId, change) => {
+    const current = cartItems.find((item) => item.productId === productId);
+    if (!current) return;
+
+    const quantity = Math.max(1, current.quantity + change);
+    if (quantity === current.quantity) return;
+
     try {
-      const dbPayload = updatedItems.map((item) => ({
-        product_id: item.productId,
-        qty: item.quantity,
-        product: item.product,
-      }));
-      await saveToDB("cart", { items: dbPayload });
+      setCartItems((items) =>
+        items.map((item) =>
+          item.productId === productId ? { ...item, quantity } : item,
+        ),
+      );
+      const cart = await updateCartItem(productId, quantity);
+      setCartItems(mapCartItems(cart));
     } catch (err) {
-      console.error("Error saving cart to DB:", err);
+      setError(getApiError(err, "Failed to update the cart."));
+      await fetchCartItems();
     }
   };
 
-  const updateQuantity = async (productId, change) => {
-    const updatedItems = cartItems.map((item) =>
-      item.productId === productId
-        ? { ...item, quantity: Math.max(1, item.quantity + change) }
-        : item
-    );
-    setCartItems(updatedItems);
-    await persistCart(updatedItems);
-  };
-
   const removeItem = async (productId) => {
-    const updatedItems = cartItems.filter(
-      (item) => item.productId !== productId
-    );
-    setCartItems(updatedItems);
-    await persistCart(updatedItems);
+    try {
+      const cart = await removeFromCart(productId);
+      setCartItems(mapCartItems(cart));
+    } catch (err) {
+      setError(getApiError(err, "Failed to remove the item."));
+    }
   };
 
-  const handleProceedToCheckout = async () => {
-    await saveToDB("checkout", { items: cartItems });
+  const handleProceedToCheckout = () => {
     window.location.href = "/checkout";
   };
 
   const totalPrice = cartItems.reduce(
     (sum, item) => sum + (item.product.price || 0) * item.quantity,
-    0
+    0,
   );
 
   if (loading) return <Loader fullScreen message="Loading ..." />;
@@ -110,7 +115,7 @@ const Cart = () => {
                   >
                     <div className="flex items-center gap-4">
                       <Image
-                        src="/product.jpeg"
+                        src={product.images[0] || FALLBACK_IMAGE}
                         alt={product.name || "Product"}
                         width={80}
                         height={80}
@@ -195,7 +200,7 @@ const Cart = () => {
                       <tr key={item.productId} className="hover:bg-green-50">
                         <td className="px-6 py-4 flex items-center gap-4">
                           <Image
-                            src="/product.jpeg"
+                            src={product.images[0] || FALLBACK_IMAGE}
                             alt={product.name || "Product"}
                             width={60}
                             height={60}

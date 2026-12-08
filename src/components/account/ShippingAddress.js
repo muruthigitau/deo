@@ -1,12 +1,12 @@
-import { useState } from "react";
 import {
-  MapPin,
   Building,
   ChevronDown,
   ChevronUp,
-  Store,
+  MapPin,
   PackageCheck,
+  Store,
 } from "lucide-react";
+import { useState } from "react";
 
 const ShippingAddress = ({
   shippingAddress = {},
@@ -21,7 +21,7 @@ const ShippingAddress = ({
 }) => {
   const [isOpen, setIsOpen] = useState(true);
   const [deliveryOption, setDeliveryOption] = useState(
-    shippingAddress.deliveryOption || "pickup"
+    shippingAddress.deliveryOption || "pickup",
   );
 
   // Style constants
@@ -105,10 +105,10 @@ const ShippingAddress = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {pickupLocations.map((location) => (
                     <div
-                      key={location.id}
+                      key={location.name}
                       onClick={() => onLocationSelect(location)}
                       className={`border rounded-lg p-3 cursor-pointer transition shadow-sm ${
-                        shippingAddress.pickup_station === location.id
+                        shippingAddress.pickup_station === location.name
                           ? "border-lime-500 bg-lime-50"
                           : "border-gray-200 bg-white"
                       }`}
@@ -116,7 +116,7 @@ const ShippingAddress = ({
                       <div className="flex items-center gap-2 mb-1">
                         <Store className="text-orange-500" />
                         <div className="font-medium text-gray-800 text-sm">
-                          {location.name}
+                          {location.contact_name || location.name}
                         </div>
                       </div>
                       <div className="text-gray-600 text-xs">
@@ -125,7 +125,7 @@ const ShippingAddress = ({
                       <div className="text-orange-500 text-xs mt-1">
                         Cost: KES {location.cost}
                       </div>
-                      {shippingAddress.pickup_station === location.id && (
+                      {shippingAddress.pickup_station === location.name && (
                         <div className="text-lime-600 mt-1 text-xs font-medium">
                           Selected
                         </div>
@@ -150,7 +150,7 @@ const ShippingAddress = ({
                     id="location_name"
                     name="location_name"
                     className={`${inputBase} ${borderColor(
-                      validationErrors.location_name
+                      validationErrors.location_name,
                     )}`}
                     value={shippingAddress.location_name || ""}
                     onChange={handleInputChange}
@@ -175,7 +175,7 @@ const ShippingAddress = ({
                     id="street_address"
                     name="street_address"
                     className={`${inputBase} ${borderColor(
-                      validationErrors.street_address
+                      validationErrors.street_address,
                     )}`}
                     value={shippingAddress.street_address || ""}
                     onChange={handleInputChange}
@@ -200,7 +200,7 @@ const ShippingAddress = ({
                     id="city"
                     name="city"
                     className={`${inputBase} ${borderColor(
-                      validationErrors.city
+                      validationErrors.city,
                     )}`}
                     value={shippingAddress.city || ""}
                     onChange={handleInputChange}
@@ -225,7 +225,7 @@ const ShippingAddress = ({
                     id="location_description"
                     name="location_description"
                     className={`${inputBase} ${borderColor(
-                      validationErrors.location_description
+                      validationErrors.location_description,
                     )}`}
                     value={shippingAddress.location_description || ""}
                     onChange={handleInputChange}
